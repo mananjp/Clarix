@@ -21,6 +21,7 @@ from slowapi.errors import RateLimitExceeded
 
 from app.config import BASE_DIR
 from app.database import Base, engine
+import app.models  # noqa: F401 — register ORM models on Base.metadata before create_all
 from app.logging_config import setup_logging, request_id_ctx
 from app.limiter import limiter
 

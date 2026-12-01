@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from sqlalchemy import pool, create_engine
 from app.database import Base
+import app.models  # noqa: F401 — register ORM models on Base.metadata
 from app.config import DATABASE_URL
 
 from alembic import context
