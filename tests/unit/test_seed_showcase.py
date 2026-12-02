@@ -60,3 +60,31 @@ def test_showcase_endpoints_return_200(client, db_engine, db_session, auth_heade
     for row in what_if_rows:
         assert all(isinstance(ob, dict) and "regulation_article" in ob for ob in row["triggered_obligations"])
         assert all(isinstance(con, dict) and "severity" in con for con in row["legal_consequences"])
+
+    for code in [
+        "BRSR_GHG_SCOPE1",
+        "BRSR_GHG_SCOPE2",
+        "BRSR_GHG_SCOPE3",
+        "BRSR_ENERGY_CONSUMPTION",
+        "BRSR_WATER_WITHDRAWAL",
+        "BRSR_WASTE_GENERATED",
+    ]:
+        t_resp = client.get(f"/api/organizations/default_org/trends/{code}?horizon=1", headers=auth_headers)
+        assert t_resp.status_code == 200, t_resp.text
+        t_data = t_resp.json()
+        assert len(t_data["history"]) == 5
+        assert t_data["forecast"]["status"] == "ok"
+        assert t_data["forecast"]["target_year"] == 2026
+
+    scen_resp = client.post(
+        "/api/organizations/default_org/scenarios",
+        headers=auth_headers,
+        json={
+            "field_code": "BRSR_GHG_SCOPE1",
+            "effect_type": "relative_reduction",
+            "effect_magnitude": 0.2,
+            "applicable_from_year": 2026,
+        },
+    )
+    assert scen_resp.status_code == 200, scen_resp.text
+    assert scen_resp.json()["scenario_forecast"]["scenario_forecast_value"] >= 0

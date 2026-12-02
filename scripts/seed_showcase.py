@@ -145,6 +145,36 @@ def seed_showcase(org_id: str = "default_org", skip_users: bool = False) -> dict
             .first()
         ) or prod8
 
+        # Ensure BRSR Core regulation fields required by Predictive Trends exist
+        brsr_trend_fields = [
+            ("field_brsr_ghg_scope1", "BRSR_GHG_SCOPE1", "Scope 1 GHG Emissions", "tCO2e", "SEBI BRSR Core Attribute 1 (Scope 1)"),
+            ("field_brsr_ghg_scope2", "BRSR_GHG_SCOPE2", "Scope 2 GHG Emissions", "tCO2e", "SEBI BRSR Core Attribute 1 (Scope 2)"),
+            ("field_brsr_ghg_scope3", "BRSR_GHG_SCOPE3", "Scope 3 GHG Emissions", "tCO2e", "SEBI BRSR Principle 6 (Scope 3 Value Chain)"),
+            ("field_brsr_energy", "BRSR_ENERGY_CONSUMPTION", "Energy Consumption", "kWh", "SEBI BRSR Core Attribute 2 (Energy Footprint)"),
+            ("field_brsr_water", "BRSR_WATER_WITHDRAWAL", "Water Withdrawal", "kL", "SEBI BRSR Core Attribute 3 (Water Footprint)"),
+            ("field_brsr_waste", "BRSR_WASTE_GENERATED", "Waste Generated", "tonnes", "SEBI BRSR Core Attribute 4 (Circularity & Waste)"),
+        ]
+        for rf_id, code, label, unit, basis in brsr_trend_fields:
+            if not db.query(RegulationField).filter(RegulationField.field_code == code).first():
+                db.add(
+                    RegulationField(
+                        id=rf_id,
+                        framework="BRSR",
+                        disclosure_type="brsr_core",
+                        annex_code="BRSR Core",
+                        field_code=code,
+                        field_label=label,
+                        field_kind="numeric",
+                        mandatory=True,
+                        regulation_version="SEBI-BRSR-2023",
+                        legal_basis=basis,
+                        penalty_tier="High",
+                        enforcement_body="SEBI / MCA",
+                        guidance={"description": f"Annual {label.lower()} intensity and total.", "unit": unit},
+                    )
+                )
+        db.commit()
+
         # Map regulation fields by field_code
         fields_by_code = {f.field_code: f for f in db.query(RegulationField).all()}
 
@@ -581,9 +611,10 @@ def seed_showcase(org_id: str = "default_org", skip_users: bool = False) -> dict
         db.commit()
 
         # ------------------------------------------------------------------
-        # 8. Multi-Year MetricSnapshots (2022-2024)
+        # 8. Multi-Year MetricSnapshots (2021-2025 for Predictive Trends + PAI)
         # ------------------------------------------------------------------
         snapshots_spec = [
+            # SFDR PAI metrics
             ("PAI_GHG_SCOPE1", 2022, 24100.0, "tCO2e"),
             ("PAI_GHG_SCOPE1", 2023, 21350.0, "tCO2e"),
             ("PAI_GHG_SCOPE1", 2024, 18420.0, "tCO2e"),
@@ -593,6 +624,37 @@ def seed_showcase(org_id: str = "default_org", skip_users: bool = False) -> dict
             ("PAI_CARBON_FOOTPRINT", 2022, 62.1, "tCO2e/EURm"),
             ("PAI_CARBON_FOOTPRINT", 2023, 54.9, "tCO2e/EURm"),
             ("PAI_CARBON_FOOTPRINT", 2024, 48.6, "tCO2e/EURm"),
+            # BRSR Core Predictive Trends metrics (used by TrendDashboard)
+            ("BRSR_GHG_SCOPE1", 2021, 27800.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE1", 2022, 24950.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE1", 2023, 21600.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE1", 2024, 18420.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE1", 2025, 15900.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE2", 2021, 14800.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE2", 2022, 12900.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE2", 2023, 10850.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE2", 2024, 9150.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE2", 2025, 7400.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE3", 2021, 162000.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE3", 2022, 154500.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE3", 2023, 149200.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE3", 2024, 142800.0, "tCO2e"),
+            ("BRSR_GHG_SCOPE3", 2025, 136400.0, "tCO2e"),
+            ("BRSR_ENERGY_CONSUMPTION", 2021, 4850000.0, "kWh"),
+            ("BRSR_ENERGY_CONSUMPTION", 2022, 4520000.0, "kWh"),
+            ("BRSR_ENERGY_CONSUMPTION", 2023, 4290000.0, "kWh"),
+            ("BRSR_ENERGY_CONSUMPTION", 2024, 3980000.0, "kWh"),
+            ("BRSR_ENERGY_CONSUMPTION", 2025, 3710000.0, "kWh"),
+            ("BRSR_WATER_WITHDRAWAL", 2021, 98400.0, "kL"),
+            ("BRSR_WATER_WITHDRAWAL", 2022, 91200.0, "kL"),
+            ("BRSR_WATER_WITHDRAWAL", 2023, 85600.0, "kL"),
+            ("BRSR_WATER_WITHDRAWAL", 2024, 79300.0, "kL"),
+            ("BRSR_WATER_WITHDRAWAL", 2025, 74100.0, "kL"),
+            ("BRSR_WASTE_GENERATED", 2021, 1420.0, "tonnes"),
+            ("BRSR_WASTE_GENERATED", 2022, 1295.0, "tonnes"),
+            ("BRSR_WASTE_GENERATED", 2023, 1180.0, "tonnes"),
+            ("BRSR_WASTE_GENERATED", 2024, 1040.0, "tonnes"),
+            ("BRSR_WASTE_GENERATED", 2025, 935.0, "tonnes"),
         ]
         for code, year, val, unit in snapshots_spec:
             rf = fields_by_code.get(code)
