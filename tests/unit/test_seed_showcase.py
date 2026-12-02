@@ -55,6 +55,10 @@ def test_showcase_endpoints_return_200(client, db_engine, db_session, auth_heade
         resp = client.get(url, headers=auth_headers)
         assert resp.status_code == 200, f"{url} returned {resp.status_code}: {resp.text}"
 
+    projects_rows = client.get("/api/projects", headers=auth_headers).json()
+    assert len(projects_rows) >= 3
+    assert all(p.get("organization_id") == "default_org" for p in projects_rows)
+
     what_if_rows = client.get("/api/projects/proj_showcase_pai_2024/what-if", headers=auth_headers).json()
     assert len(what_if_rows) == 2
     for row in what_if_rows:

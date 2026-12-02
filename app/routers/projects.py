@@ -51,6 +51,7 @@ def get_projects(db: Session = Depends(get_db), current_user: User = Depends(get
             
         results.append({
             "id": proj.id,
+            "organization_id": proj.organization_id,
             "name": proj.name,
             "disclosure_type": proj.disclosure_type,
             "reporting_period_start": proj.reporting_period_start.isoformat() if proj.reporting_period_start else None,

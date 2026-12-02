@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { LineChart as ChartIcon, Sliders, Sparkles, CheckCircle, AlertTriangle, HelpCircle, Loader, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import client from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { useProjects } from '../context/ProjectContext';
 
 const BRSR_METRICS = [
@@ -14,8 +15,11 @@ const BRSR_METRICS = [
 ];
 
 const TrendDashboard = () => {
+  const { currentUser } = useAuth();
   const { projects } = useProjects();
-  const [selectedOrgId, setSelectedOrgId] = useState('verify_org');
+  const [selectedOrgId, setSelectedOrgId] = useState(
+    currentUser?.organization_id || 'default_org'
+  );
   const [activeMetricCode, setActiveMetricCode] = useState(BRSR_METRICS[0].code);
   const [history, setHistory] = useState([]);
   const [forecast, setForecast] = useState({ status: 'insufficient_data' });
@@ -35,12 +39,14 @@ const TrendDashboard = () => {
 
   const activeMetric = BRSR_METRICS.find(m => m.code === activeMetricCode);
 
-  // Auto-detect organization ID from active project
+  // Auto-detect organization ID from active user or project
   useEffect(() => {
-    if (projects.length > 0 && projects[0].organization_id) {
-      setSelectedOrgId(projects[0].organization_id);
-    }
-  }, [projects]);
+    const detected =
+      currentUser?.organization_id ||
+      (projects.length > 0 ? projects[0].organization_id : null) ||
+      'default_org';
+    setSelectedOrgId(detected);
+  }, [currentUser?.organization_id, projects]);
 
   // Fetch trend data
   const fetchTrendData = async () => {
