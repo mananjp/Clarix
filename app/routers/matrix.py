@@ -46,7 +46,7 @@ def _build_matrix_row(db, project, field, answer_by_field, evidence_fields, vali
         and answer.is_latest
         and answer.status == AnswerStatus.APPROVED.value
         and has_evidence
-        and not validation_failed.get(field.id)
+        and field.id not in validation_failed
     )
     return {
         "field_id": field.id,

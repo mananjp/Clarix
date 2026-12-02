@@ -67,7 +67,7 @@ def run_what_if_scenario(project_id: str, scenario_in: WhatIfScenarioCreate,
         entity_type="what_if",
         entity_id=result.id,
         action="simulate",
-        actor_id="system",
+        actor_id=current_user.id,
         project_id=project_id,
         payload={"scenario": scenario_in.scenario_name, "risk_score": result.risk_score}
     )

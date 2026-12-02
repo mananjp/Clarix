@@ -62,6 +62,7 @@ from app.models import (
     WhatIfScenario,
 )
 from app.seed_regulations import DEMO_SEED_PASSWORD, DEMO_USERS, seed_reference_data
+from app.services.what_if_engine import WhatIfEngine
 
 
 def _sha256(text: str) -> str:
@@ -440,36 +441,45 @@ def seed_showcase(org_id: str = "default_org", skip_users: bool = False) -> dict
         # ------------------------------------------------------------------
         # 5. What-If Scenarios
         # ------------------------------------------------------------------
-        _get_or_create(
+        scope3_params = {"action": "remove_field", "field_code": "PAI_GHG_SCOPE3"}
+        scope3_res = WhatIfEngine._handle_field_removal(db, p1_id, scope3_params)
+        s1, s1_new = _get_or_create(
             db,
             WhatIfScenario,
             f"whatif_showcase_scope3{suffix}",
             project_id=p1_id,
             scenario_name="Non-disclosure of Scope 3 Emissions",
             scenario_description="Simulate omitting Scope 3 GHG emissions due to investee data gaps.",
-            parameters={"action": "remove_field", "field_code": "PAI_GHG_SCOPE3"},
-            triggered_obligations=["SFDR Art. 7(1)(a)", "RTS Annex I Table 1 Indicator 3", "CSRD ESRS E1-6"],
-            legal_consequences=[
-                {"article": "SFDR Art. 7(1)(a)", "tier": "High", "summary": "Mandatory PAI indicator omission requires formal 'explain' statement."}
-            ],
-            risk_score=78.5,
+            parameters=scope3_params,
+            triggered_obligations=scope3_res["triggered_obligations"],
+            legal_consequences=scope3_res["legal_consequences"],
+            risk_score=scope3_res["risk_score"],
             created_by=officer_id,
         )
-        _get_or_create(
+        if not s1_new:
+            s1.triggered_obligations = scope3_res["triggered_obligations"]
+            s1.legal_consequences = scope3_res["legal_consequences"]
+            s1.risk_score = scope3_res["risk_score"]
+
+        reclass_params = {"action": "reclassify_article", "from_article": "Article 8", "to_article": "Article 6"}
+        reclass_res = WhatIfEngine._handle_reclassification(db, p1_id, reclass_params)
+        s2, s2_new = _get_or_create(
             db,
             WhatIfScenario,
             f"whatif_showcase_art8_art6{suffix}",
             project_id=p1_id,
             scenario_name="Fund Reclassification: Article 8 -> Article 6",
             scenario_description="Evaluate compliance impact of downgrading fund from Article 8 to Article 6.",
-            parameters={"action": "reclassify_article", "from_article": "Article 8", "to_article": "Article 6"},
-            triggered_obligations=["SFDR Art. 6", "ESMA Prospectus Update"],
-            legal_consequences=[
-                {"article": "SFDR Art. 6", "tier": "Medium", "summary": "Requires investor notification and pre-contractual prospectus amendment."}
-            ],
-            risk_score=42.0,
+            parameters=reclass_params,
+            triggered_obligations=reclass_res["triggered_obligations"],
+            legal_consequences=reclass_res["legal_consequences"],
+            risk_score=reclass_res["risk_score"],
             created_by=officer_id,
         )
+        if not s2_new:
+            s2.triggered_obligations = reclass_res["triggered_obligations"]
+            s2.legal_consequences = reclass_res["legal_consequences"]
+            s2.risk_score = reclass_res["risk_score"]
         db.commit()
 
         # ------------------------------------------------------------------
