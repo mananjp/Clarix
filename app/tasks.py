@@ -99,6 +99,7 @@ if HAS_CELERY:
                     doc.parsed_status = "Completed"
                     db.commit()
                 except Exception as e:  # noqa: BLE001
+                    db.rollback()
                     logger.error("Batch ingest failed for doc %s: %s", doc_id, e)
                     doc.parsed_status = "Failed"
                     db.commit()

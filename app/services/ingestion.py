@@ -9,6 +9,20 @@ logger = logging.getLogger(__name__)
 
 class IngestionService:
     @staticmethod
+    def _sanitize_text(text: str) -> str:
+        """Strip NUL bytes (0x00) rejected by PostgreSQL string literals."""
+        return text.replace("\x00", "") if text else ""
+
+    @classmethod
+    def _decode_text_bytes(cls, file_bytes: bytes) -> str:
+        """Decode raw text bytes (supporting UTF-16 BOM and UTF-8) and strip NUL bytes."""
+        if file_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+            decoded = file_bytes.decode("utf-16", errors="ignore")
+        else:
+            decoded = file_bytes.decode("utf-8", errors="ignore")
+        return cls._sanitize_text(decoded)
+
+    @staticmethod
     def extract_text_from_pdf_bytes(file_bytes: bytes) -> List[Dict[str, Any]]:
         """Extract text from PDF bytes (avoids touching encrypted files on disk)."""
         try:
@@ -16,7 +30,7 @@ class IngestionService:
             pages_content = []
             for page_num in range(len(doc)):
                 page = doc[page_num]
-                text = page.get_text("text")
+                text = IngestionService._sanitize_text(page.get_text("text"))
                 lines = text.split("\n")
                 section_title = None
                 for line in lines:
@@ -38,7 +52,7 @@ class IngestionService:
     @staticmethod
     def extract_text_from_txt_bytes(file_bytes: bytes) -> List[Dict[str, Any]]:
         """Read plain-text bytes, splitting into page-like chunks of ~1500 chars."""
-        content = file_bytes.decode("utf-8", errors="ignore")
+        content = IngestionService._decode_text_bytes(file_bytes)
         pages_content = []
         chunk_size = 1500
         chunks = [content[i:i + chunk_size] for i in range(0, len(content), chunk_size)]
@@ -64,7 +78,7 @@ class IngestionService:
             doc = fitz.open(file_path)
             for page_num in range(len(doc)):
                 page = doc[page_num]
-                text = page.get_text("text")
+                text = IngestionService._sanitize_text(page.get_text("text"))
 
                 # Simple heuristic to extract headers as potential section titles
                 lines = text.split("\n")
@@ -99,8 +113,8 @@ class IngestionService:
 
         pages_content = []
         try:
-            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                content = f.read()
+            with open(file_path, "rb") as f:
+                content = IngestionService._decode_text_bytes(f.read())
 
             # Split into chunks of 1500 chars (approx a page)
             chunk_size = 1500
@@ -148,9 +162,9 @@ class IngestionService:
         """
         chunks = []
         for page in pages_content:
-            text = page["text"]
+            text = IngestionService._sanitize_text(page["text"])
             page_no = page["page_no"]
-            section = page["section_title"]
+            section = IngestionService._sanitize_text(page["section_title"])
 
             # Tokenize roughly by words
             words = text.split()

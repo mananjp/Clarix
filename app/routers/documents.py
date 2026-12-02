@@ -22,6 +22,56 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["documents"])
 
 
+def _persist_chunks_and_finalize(
+    db: Session,
+    db_doc: Document,
+    content: bytes,
+    file_ext: str,
+) -> None:
+    """Parse uploaded bytes into DocumentChunks and mark the document Completed (or roll back and mark Failed)."""
+    try:
+        pages_content = IngestionService.process_document_bytes(content, file_ext)
+        chunks = IngestionService.chunk_document_data(pages_content)
+
+        for chk in chunks:
+            text_hash = hashlib.md5(chk["chunk_text"].encode("utf-8")).hexdigest()
+            db.add(
+                DocumentChunk(
+                    id=str(uuid.uuid4()),
+                    document_id=db_doc.id,
+                    page_no=chk["page_no"],
+                    section_title=chk["section_title"],
+                    chunk_text=chk["chunk_text"],
+                    metadata_json=chk["metadata"],
+                    chunk_hash=text_hash,
+                    embedding_metadata={"char_count": len(chk["chunk_text"])},
+                )
+            )
+
+        db_doc.parsed_status = "Completed"
+        db.commit()
+    except Exception:
+        db.rollback()
+        db_doc.parsed_status = "Failed"
+        db.commit()
+        raise
+
+
+def _record_upload_audit(db: Session, doc_id: str, project_id: str, actor_id: str, file_name: str) -> None:
+    db.add(
+        AuditLog(
+            id=str(uuid.uuid4()),
+            entity_type="document",
+            entity_id=doc_id,
+            action="upload",
+            actor_id=actor_id,
+            project_id=project_id,
+            payload={"file_name": file_name},
+        )
+    )
+    db.commit()
+
+
 @router.post("/projects/{project_id}/documents")
 @limiter.limit("10/minute")
 async def upload_document(
@@ -41,7 +91,8 @@ async def upload_document(
         raise HTTPException(status_code=404, detail="Project not found.")
 
     doc_id = str(uuid.uuid4())
-    file_ext = file.filename.split(".")[-1].lower() if "." in file.filename else "txt"
+    safe_filename = (file.filename or "untitled").replace("\x00", "")
+    file_ext = safe_filename.split(".")[-1].lower() if "." in safe_filename else "txt"
     try:
         content = await file.read()
         file_hash = hashlib.sha256(content).hexdigest()
@@ -51,11 +102,10 @@ async def upload_document(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save file: {e}")
 
-    # Create document record
     db_doc = Document(
         id=doc_id,
         project_id=project_id,
-        file_name=file.filename,
+        file_name=safe_filename,
         file_type=file_ext,
         source_type=source_type,
         storage_url=storage_path,
@@ -67,48 +117,15 @@ async def upload_document(
     db.add(db_doc)
     db.commit()
 
-    # Process chunks and save
     try:
-        pages_content = IngestionService.process_document_bytes(content, file_ext)
-        chunks = IngestionService.chunk_document_data(pages_content)
-
-        for chk in chunks:
-            text_hash = hashlib.md5(chk["chunk_text"].encode("utf-8")).hexdigest()
-
-            db_chunk = DocumentChunk(
-                id=str(uuid.uuid4()),
-                document_id=doc_id,
-                page_no=chk["page_no"],
-                section_title=chk["section_title"],
-                chunk_text=chk["chunk_text"],
-                metadata_json=chk["metadata"],
-                chunk_hash=text_hash,
-                embedding_metadata={"char_count": len(chk["chunk_text"])},
-            )
-            db.add(db_chunk)
-
-        db_doc.parsed_status = "Completed"
-        db.commit()
+        _persist_chunks_and_finalize(db, db_doc, content, file_ext)
     except Exception as e:
-        db_doc.parsed_status = "Failed"
-        db.commit()
         logger.error("Error parsing document: %s", e)
         raise HTTPException(status_code=500, detail=f"Parsing error: {e}")
 
-    # Audit log
-    audit = AuditLog(
-        id=str(uuid.uuid4()),
-        entity_type="document",
-        entity_id=doc_id,
-        action="upload",
-        actor_id="system",
-        project_id=project_id,
-        payload={"file_name": file.filename},
-    )
-    db.add(audit)
-    db.commit()
+    _record_upload_audit(db, doc_id, project_id, current_user.id, safe_filename)
 
-    return {"id": doc_id, "file_name": file.filename, "status": "Completed"}
+    return {"id": doc_id, "file_name": safe_filename, "status": "Completed"}
 
 
 @router.post("/projects/{project_id}/documents/batch")
@@ -134,20 +151,21 @@ async def upload_documents_batch(
 
     for file in files:
         doc_id = str(uuid.uuid4())
-        file_ext = file.filename.split(".")[-1].lower() if "." in file.filename else "txt"
+        safe_filename = (file.filename or "untitled").replace("\x00", "")
+        file_ext = safe_filename.split(".")[-1].lower() if "." in safe_filename else "txt"
 
         try:
             content = await file.read()
             file_hash = hashlib.sha256(content).hexdigest()
             storage_path = storage.save(content, f"{doc_id}.{file_ext}")
         except Exception as e:
-            logger.error("Failed to save file %s: %s", file.filename, e)
+            logger.error("Failed to save file %s: %s", safe_filename, e)
             continue
 
         db_doc = Document(
             id=doc_id,
             project_id=project_id,
-            file_name=file.filename,
+            file_name=safe_filename,
             file_type=file_ext,
             source_type=source_type,
             storage_url=storage_path,
@@ -160,44 +178,13 @@ async def upload_documents_batch(
         db.commit()
 
         try:
-            pages_content = IngestionService.process_document_bytes(content, file_ext)
-            chunks = IngestionService.chunk_document_data(pages_content)
-
-            for chk in chunks:
-                text_hash = hashlib.md5(chk["chunk_text"].encode("utf-8")).hexdigest()
-
-                db_chunk = DocumentChunk(
-                    id=str(uuid.uuid4()),
-                    document_id=doc_id,
-                    page_no=chk["page_no"],
-                    section_title=chk["section_title"],
-                    chunk_text=chk["chunk_text"],
-                    metadata_json=chk["metadata"],
-                    chunk_hash=text_hash,
-                    embedding_metadata={"char_count": len(chk["chunk_text"])},
-                )
-                db.add(db_chunk)
-
-            db_doc.parsed_status = "Completed"
-            db.commit()
-            uploaded_docs.append({"id": doc_id, "file_name": file.filename, "status": "Completed"})
+            _persist_chunks_and_finalize(db, db_doc, content, file_ext)
+            uploaded_docs.append({"id": doc_id, "file_name": safe_filename, "status": "Completed"})
         except Exception as e:
-            db_doc.parsed_status = "Failed"
-            db.commit()
-            logger.error("Error parsing document %s: %s", file.filename, e)
-            uploaded_docs.append({"id": doc_id, "file_name": file.filename, "status": "Failed", "error": str(e)})
+            logger.error("Error parsing document %s: %s", safe_filename, e)
+            uploaded_docs.append({"id": doc_id, "file_name": safe_filename, "status": "Failed", "error": str(e)})
 
-        audit = AuditLog(
-            id=str(uuid.uuid4()),
-            entity_type="document",
-            entity_id=doc_id,
-            action="upload",
-            actor_id="system",
-            project_id=project_id,
-            payload={"file_name": file.filename},
-        )
-        db.add(audit)
-        db.commit()
+        _record_upload_audit(db, doc_id, project_id, current_user.id, safe_filename)
 
     return uploaded_docs
 
